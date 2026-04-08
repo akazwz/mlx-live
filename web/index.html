@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MLX Live</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #030305;
+            --text-main: #ffffff;
+            --text-muted: #888890;
+            --accent-1: #4f46e5;
+            --accent-2: #ec4899;
+            --accent-3: #8b5cf6;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background-image: 
+                radial-gradient(circle at 15% 50%, rgba(79, 70, 229, 0.08), transparent 25%),
+                radial-gradient(circle at 85% 30%, rgba(236, 72, 153, 0.08), transparent 25%);
+        }
+
+        .header {
+            padding: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+        }
+
+        .status-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 8px 16px;
+            border-radius: 100px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            transition: all 0.3s;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #ef4444;
+            box-shadow: 0 0 10px #ef4444;
+            transition: background 0.3s, box-shadow 0.3s;
+        }
+
+        .status-pill.connected .status-dot {
+            background: #10b981;
+            box-shadow: 0 0 10px #10b981;
+        }
+
+        .main-stage {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            z-index: 5;
+        }
+
+        /* The Siri-like Orb */
+        .orb-container {
+            position: relative;
+            width: 250px;
+            height: 250px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 2rem;
+            cursor: pointer;
+            transition: transform 0.3s;
+        }
+
+        .orb-container:hover {
+            transform: scale(1.05);
+        }
+
+        .orb {
+            position: absolute;
+            width: 160px;
+            height: 160px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--accent-1), var(--accent-2), var(--accent-3));
+            background-size: 200% 200%;
+            filter: blur(8px);
+            opacity: 0.8;
+            box-shadow: 
+                0 0 40px rgba(79, 70, 229, 0.4),
+                inset 0 0 20px rgba(255, 255, 255, 0.5);
+            animation: orb-idle 8s ease-in-out infinite, gradient-shift 10s ease infinite;
+            transition: all 0.5s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+
+        .orb-core {
+            position: absolute;
+            width: 140px;
+            height: 140px;
+            background: #000;
+            border-radius: 50%;
+            z-index: 2;
+        }
+
+        .orb-glass {
+            position: absolute;
+            width: 160px;
+            height: 160px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.2), transparent 40%);
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        /* Active recording animations */
+        .recording .orb {
+            width: 200px;
+            height: 200px;
+            animation: orb-active 3s ease-in-out infinite, gradient-shift 5s ease infinite;
+            filter: blur(12px);
+            box-shadow: 
+                0 0 80px rgba(236, 72, 153, 0.6),
+                inset 0 0 40px rgba(255, 255, 255, 0.6);
+        }
+
+        .recording .orb-core {
+            width: 120px;
+            height: 120px;
+        }
+
+        .generating .orb {
+            animation: orb-thinking 2s cubic-bezier(0.4, 0, 0.2, 1) infinite, gradient-shift 3s ease infinite;
+            background: linear-gradient(135deg, #10b981, #3b82f6, #8b5cf6);
+            background-size: 200% 200%;
+            box-shadow: 0 0 60px rgba(16, 185, 129, 0.5);
+            filter: blur(15px);
+        }
+
+        @keyframes orb-idle {
+            0%, 100% { border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%; transform: rotate(0deg); }
+            50% { border-radius: 30% 60% 70% 40% / 50% 60% 30% 60%; transform: rotate(180deg); }
+        }
+
+        @keyframes orb-active {
+            0%, 100% { border-radius: 40% 60% 50% 50% / 40% 50% 60% 50%; transform: scale(1) rotate(0deg); }
+            50% { border-radius: 60% 40% 50% 50% / 60% 50% 40% 50%; transform: scale(1.15) rotate(180deg); }
+        }
+
+        @keyframes orb-thinking {
+            0%, 100% { transform: scale(1) rotate(0deg); border-radius: 50%; }
+            50% { transform: scale(0.9) rotate(180deg); border-radius: 30% 70% 70% 30% / 30% 30% 70% 70%; }
+        }
+
+        @keyframes gradient-shift {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        /* Transcription Area */
+        .transcription-area {
+            width: 90%;
+            max-width: 700px;
+            height: 30vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            position: relative;
+        }
+
+        .scroll-container {
+            width: 100%;
+            height: 100%;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+            /* Hide scrollbar */
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+            mask-image: linear-gradient(to bottom, transparent, black 15%, black 80%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, transparent, black 15%, black 80%, transparent 100%);
+            display: flex;
+            flex-direction: column;
+            padding: 20px 0;
+        }
+
+        .scroll-container::-webkit-scrollbar {
+            display: none;
+        }
+
+        .chat-msg {
+            margin: 12px 0;
+            padding: 0 20px;
+            font-size: 1.25rem;
+            line-height: 1.6;
+            opacity: 0.9;
+            transition: opacity 0.3s, transform 0.3s;
+            animation: fade-in-up 0.4s ease-out forwards;
+        }
+
+        .chat-msg.user {
+            color: var(--text-muted);
+            align-self: center;
+            text-align: center;
+        }
+
+        .chat-msg.agent {
+            color: var(--text-main);
+            font-size: 1.5rem;
+            font-weight: 500;
+            align-self: center;
+            text-align: center;
+            text-shadow: 0 2px 10px rgba(0,0,0,0.5);
+        }
+
+        @keyframes fade-in-up {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Call Controls */
+        .controls {
+            padding: 40px;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            z-index: 10;
+        }
+
+        .btn-call {
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            color: white;
+        }
+
+        .btn-call:hover {
+            transform: scale(1.1);
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        .btn-call:active {
+            transform: scale(0.95);
+        }
+
+        .btn-call svg {
+            width: 32px;
+            height: 32px;
+            transition: all 0.3s;
+        }
+
+        .recording .btn-call {
+            background: #ef4444;
+            box-shadow: 0 10px 25px rgba(239, 68, 68, 0.4);
+        }
+
+        .info-msg {
+            position: absolute;
+            bottom: 120px;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            animation: pulse-op 2s infinite alternate;
+        }
+
+        @keyframes pulse-op {
+            0% { opacity: 0.4; }
+            100% { opacity: 0.8; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h2 style="margin:0; font-size:1.25rem; font-weight:600; letter-spacing:-0.03em;"></h2>
+        <div class="status-pill" id="connection-status">
+            <div class="status-dot"></div>
+            <span id="status-text">Connecting...</span>
+        </div>
+    </div>
+
+    <div class="main-stage" id="stage">
+        <!-- The visualizer orb -->
+        <div class="orb-container" id="orb-container">
+            <div class="orb"></div>
+            <div class="orb-core"></div>
+            <!-- Interactive trigger on orb optionally -->
+            <div class="orb-glass"></div>
+        </div>
+
+        <div class="transcription-area">
+            <div class="scroll-container" id="transcript-box">
+                <div class="chat-msg user" style="opacity: 0.5;">Tap the microphone to start...</div>
+            </div>
+        </div>
+        
+        <div class="info-msg" id="info-text"></div>
+    </div>
+
+    <div class="controls">
+        <button class="btn-call" id="record-btn">
+            <!-- Mic Icon initially -->
+            <svg id="icon-mic" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" y1="19" x2="12" y2="23"></line>
+                <line x1="8" y1="23" x2="16" y2="23"></line>
+            </svg>
+            <!-- Stop/Square icon hidden initially -->
+            <svg id="icon-stop" style="display:none;" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="6" width="12" height="12" rx="2" ry="2"></rect>
+            </svg>
+        </button>
+    </div>
+
+    <script>
+        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${wsProtocol}//${window.location.host}/ws`;
+        let socket;
+        let playbackCtx = null;
+        let captureCtx = null;
+        let captureSource = null;
+        let captureMonitor = null;
+        let recorderNode = null;
+        let mediaStream = null;
+        let nextStartTime = 0;
+        let isGenerating = false;
+        let isContinuousRecording = false;
+        let serverOutputSampleRate = 16000;
+        let serverInputSampleRate = 16000;
+        let playbackBlocked = false;
+        const activePlaybackSources = new Set();
+        
+        const statusEl = document.getElementById('connection-status');
+        const statusTextEl = document.getElementById('status-text');
+        const recordBtn = document.getElementById('record-btn');
+        const stage = document.getElementById('stage');
+        const transcriptBox = document.getElementById('transcript-box');
+        const infoText = document.getElementById('info-text');
+        const iconMic = document.getElementById('icon-mic');
+        const iconStop = document.getElementById('icon-stop');
+
+        function scrollToBottom() {
+            transcriptBox.scrollTop = transcriptBox.scrollHeight;
+        }
+
+        let currentAgentBlock = null;
+        let currentUserBlock = null;
+        function addMessage(role, text) {
+            if (role === 'user') {
+                if (!currentUserBlock) {
+                    currentUserBlock = document.createElement('div');
+                    currentUserBlock.className = 'chat-msg user';
+                    transcriptBox.appendChild(currentUserBlock);
+                }
+                currentUserBlock.textContent = text;
+                currentAgentBlock = null;
+            } else if (role === 'agent') {
+                if (!currentAgentBlock) {
+                    currentAgentBlock = document.createElement('div');
+                    currentAgentBlock.className = 'chat-msg agent';
+                    transcriptBox.appendChild(currentAgentBlock);
+                }
+                currentAgentBlock.textContent = text;
+                currentUserBlock = null;
+            }
+            scrollToBottom();
+        }
+
+        function clearMessages() {
+            transcriptBox.innerHTML = '';
+            currentAgentBlock = null;
+            currentUserBlock = null;
+        }
+
+        function syncInfoText() {
+            if (isGenerating) {
+                infoText.textContent = 'Generating...';
+            } else if (isContinuousRecording) {
+                infoText.textContent = 'Speak now...';
+            } else {
+                infoText.textContent = '';
+            }
+        }
+
+        function setGenerating(state) {
+            isGenerating = state;
+            stage.classList.toggle('generating', state);
+            if (state) {
+                playbackBlocked = false;
+            }
+            if (!state) {
+                nextStartTime = 0;
+            }
+            syncInfoText();
+        }
+
+        async function ensurePlaybackContext() {
+            if (!playbackCtx) {
+                playbackCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (playbackCtx.state === 'suspended') {
+                await playbackCtx.resume();
+            }
+            return playbackCtx;
+        }
+
+        async function cleanupCaptureGraph() {
+            if (recorderNode) {
+                recorderNode.port.postMessage({ type: 'flush' });
+                recorderNode.disconnect();
+                recorderNode = null;
+            }
+            if (captureMonitor) {
+                captureMonitor.disconnect();
+                captureMonitor = null;
+            }
+            if (captureSource) {
+                captureSource.disconnect();
+                captureSource = null;
+            }
+            if (captureCtx) {
+                const ctx = captureCtx;
+                captureCtx = null;
+                await ctx.close().catch(() => {});
+            }
+            if (mediaStream) {
+                mediaStream.getTracks().forEach((track) => track.stop());
+                mediaStream = null;
+            }
+        }
+
+        function stopAllPlayback() {
+            playbackBlocked = true;
+            if (!playbackCtx) {
+                nextStartTime = 0;
+                return;
+            }
+
+            nextStartTime = playbackCtx.currentTime;
+            for (const source of Array.from(activePlaybackSources)) {
+                source.onended = null;
+                try {
+                    source.stop(0);
+                } catch (e) {
+                    // The source may already have ended.
+                }
+            }
+            activePlaybackSources.clear();
+        }
+
+        function connectWebSocket() {
+            socket = new WebSocket(wsUrl);
+
+            socket.onopen = () => {
+                statusEl.classList.add('connected');
+                statusTextEl.textContent = 'Connected';
+            };
+
+            socket.onclose = () => {
+                statusEl.classList.remove('connected');
+                statusTextEl.textContent = 'Reconnecting...';
+                stopAllPlayback();
+                setGenerating(false);
+                setTimeout(connectWebSocket, 3000);
+            };
+
+            socket.onmessage = async (event) => {
+                if (typeof event.data === 'string') {
+                    try {
+                        const data = JSON.parse(event.data);
+                        if (data.type === 'init') {
+                            serverOutputSampleRate = data.outputSampleRate || serverOutputSampleRate;
+                            serverInputSampleRate = data.inputSampleRate || serverInputSampleRate;
+                        } else if (data.type === 'interrupt') {
+                            stopAllPlayback();
+                            setGenerating(false);
+                        } else if (data.type === 'state') {
+                            setGenerating(data.phase === 'generating');
+                        } else if (data.type === 'user_partial') {
+                            const text = data.text.replace("🙎‍♂️", "").trim();
+                            addMessage('user', text + "...");
+                        } else if (data.type === 'llm_partial') {
+                            const text = data.text.replace("🤖", "").trim();
+                            setGenerating(true);
+                            addMessage('agent', text);
+                        } else if (data.type === 'asr') {
+                            if (data.text.includes("🙎‍♂️")) {
+                                addMessage('user', data.text.replace("🙎‍♂️", "").trim());
+                                currentUserBlock = null;
+                            } else {
+                                setGenerating(true);
+                                addMessage('agent', data.text.replace("🤖", "").trim());
+                                currentAgentBlock = null;
+                            }
+                        } else if (data.type === 'done') {
+                            setGenerating(false);
+                        } else if (data.type === 'error') {
+                            setGenerating(false);
+                            infoText.textContent = "Error: " + data.message;
+                            setTimeout(syncInfoText, 3000);
+                        }
+                    } catch (e) {
+                        console.error('Failed to parse socket payload:', e);
+                    }
+                } else {
+                    if (playbackBlocked) {
+                        return;
+                    }
+
+                    const ctx = await ensurePlaybackContext();
+                    const arrayBuffer = await event.data.arrayBuffer();
+                    const float32Array = new Float32Array(arrayBuffer);
+                    const audioBuffer = ctx.createBuffer(1, float32Array.length, serverOutputSampleRate);
+                    audioBuffer.copyToChannel(float32Array, 0);
+                    
+                    const source = ctx.createBufferSource();
+                    source.buffer = audioBuffer;
+                    source.connect(ctx.destination);
+                    source.onended = () => {
+                        activePlaybackSources.delete(source);
+                    };
+                    activePlaybackSources.add(source);
+                    
+                    const currentTime = ctx.currentTime;
+                    if (nextStartTime < currentTime) {
+                        nextStartTime = currentTime;
+                    }
+                    
+                    source.start(nextStartTime);
+                    nextStartTime += audioBuffer.duration;
+                }
+            };
+        }
+
+        async function toggleRecording() {
+            if (isContinuousRecording) {
+                await cleanupCaptureGraph();
+                stage.classList.remove('recording');
+                iconMic.style.display = 'block';
+                iconStop.style.display = 'none';
+                isContinuousRecording = false;
+                syncInfoText();
+                return;
+            }
+
+            try {
+                await ensurePlaybackContext();
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        channelCount: 1,
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                    },
+                });
+                captureCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (!window.AudioWorkletNode || !captureCtx.audioWorklet) {
+                    throw new Error('AudioWorklet is not supported in this browser.');
+                }
+                if (captureCtx.state === 'suspended') {
+                    await captureCtx.resume();
+                }
+                await captureCtx.audioWorklet.addModule('/static/pcm-recorder-worklet.js');
+
+                captureSource = captureCtx.createMediaStreamSource(mediaStream);
+                recorderNode = new AudioWorkletNode(captureCtx, 'pcm-recorder-processor', {
+                    processorOptions: { targetSampleRate: serverInputSampleRate },
+                });
+                recorderNode.port.onmessage = (workletEvent) => {
+                    if (socket && socket.readyState === WebSocket.OPEN) {
+                        socket.send(workletEvent.data);
+                    }
+                };
+
+                captureMonitor = captureCtx.createGain();
+                captureMonitor.gain.value = 0;
+
+                captureSource.connect(recorderNode);
+                recorderNode.connect(captureMonitor);
+                captureMonitor.connect(captureCtx.destination);
+                
+                stage.classList.add('recording');
+                iconMic.style.display = 'none';
+                iconStop.style.display = 'block';
+                isContinuousRecording = true;
+                clearMessages();
+                addMessage('user', "Listening...");
+                syncInfoText();
+            } catch (e) {
+                await cleanupCaptureGraph();
+                alert("Microphone access failed: " + e.message);
+            }
+        }
+
+        recordBtn.addEventListener('click', () => {
+            void toggleRecording();
+        });
+        document.getElementById('orb-container').addEventListener('click', () => {
+            if (!isContinuousRecording) {
+                void toggleRecording();
+            }
+        });
+
+        connectWebSocket();
+    </script>
+</body>
+</html>
