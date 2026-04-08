@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from collections import deque
 from contextlib import asynccontextmanager, suppress
@@ -40,6 +41,19 @@ vad_model = None
 vlm_model = None
 vlm_processor = None
 output_sample_rate = INPUT_SAMPLE_RATE
+
+logger = logging.getLogger("mlx_live")
+if not logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(
+        logging.Formatter(
+            fmt="%(asctime)s.%(msecs)03d %(levelname)s %(message)s",
+            datefmt="%H:%M:%S",
+        )
+    )
+    logger.addHandler(handler)
+logger.setLevel(logging.INFO)
+logger.propagate = False
 
 
 @dataclass
@@ -100,7 +114,7 @@ async def interrupt_active_response(session: ConnectionSession) -> None:
 
     session.interrupt_requested = True
     session.response_token += 1
-    print("🛑 检测到用户插话，打断当前回复...")
+    logger.info("🛑 检测到用户插话，打断当前回复...")
 
     with suppress(RuntimeError, WebSocketDisconnect):
         await session.send_json({"type": "interrupt"})
@@ -125,23 +139,23 @@ async def lifespan(app: FastAPI):
     if not REF_AUDIO_PATH.exists():
         raise FileNotFoundError(f"Reference audio not found: {REF_AUDIO_PATH}")
 
-    print("⏳ 正在加载 TTS 模型...")
+    logger.info("⏳ 正在加载 TTS 模型...")
     tts_model = load_tts_model(TTS_MODEL_PATH)
     output_sample_rate = tts_model.sample_rate
-    print(f"✅ TTS 模型加载完成 (sample_rate={output_sample_rate})")
+    logger.info("✅ TTS 模型加载完成 (sample_rate=%s)", output_sample_rate)
 
-    print("⏳ 正在加载 ASR 模型...")
+    logger.info("⏳ 正在加载 ASR 模型...")
     asr_model = load_asr_model(ASR_MODEL_PATH)
-    print("✅ ASR 模型加载完成")
+    logger.info("✅ ASR 模型加载完成")
 
-    print("⏳ 正在加载 VAD 模型...")
+    logger.info("⏳ 正在加载 VAD 模型...")
     vad_model = load_silero_vad()
-    print("✅ VAD 模型加载完成")
+    logger.info("✅ VAD 模型加载完成")
 
-    print("⏳ 正在加载 VLM 模型...")
+    logger.info("⏳ 正在加载 VLM 模型...")
     vlm_model, vlm_processor = load_vlm(VLM_MODEL_PATH)
-    print("✅ VLM 模型加载完成")
-    print("\n🚀 所有模型准备完毕！服务端已就绪。\n")
+    logger.info("✅ VLM 模型加载完成")
+    logger.info("🚀 所有模型准备完毕！服务端已就绪。")
 
     yield
 
@@ -167,11 +181,11 @@ async def process_llm_and_tts(
     llm_response_text = ""
     assistant_committed = False
 
-    print(f"📝 用户: {recognized_text}")
+    logger.info("📝 用户: %s", recognized_text)
     await session.send_json({"type": "asr", "text": "🙎‍♂️ " + recognized_text}, response_token)
     await session.send_json({"type": "state", "phase": "generating"}, response_token)
 
-    print("🧠 正在生成回复...")
+    logger.info("🧠 正在生成回复...")
     chat_history.append({"role": "user", "content": recognized_text})
     trim_chat_history(chat_history)
 
@@ -195,7 +209,7 @@ async def process_llm_and_tts(
             if not filtered_sentence:
                 continue
 
-            print(f"\n🔊 推送合成片段: {filtered_sentence}")
+            logger.info("🔊 推送合成片段: %s", filtered_sentence)
             generator = tts_model.generate(
                 text=filtered_sentence,
                 lang_code="zh",
@@ -219,7 +233,6 @@ async def process_llm_and_tts(
         for chunk in stream_generate(vlm_model, vlm_processor, prompt, max_tokens=200):
             session.ensure_response_active(response_token)
             chunk_text = getattr(chunk, "text", str(chunk))
-            print(chunk_text, end="", flush=True)
             llm_response_text += chunk_text
             sentence_buffer += chunk_text
 
@@ -240,7 +253,8 @@ async def process_llm_and_tts(
                         aggregate_buffer = ""
                 sentence_buffer = parts[-1]
 
-        print("\n✅ 回复生成完毕")
+        logger.info("🤖 回复内容: %s", llm_response_text)
+        logger.info("✅ 回复生成完毕")
         await session.send_json({"type": "asr", "text": llm_response_text + "\n"}, response_token)
 
         if aggregate_buffer.strip():
@@ -258,7 +272,7 @@ async def process_llm_and_tts(
 
         await session.send_json({"type": "state", "phase": "idle"}, response_token)
         await session.send_json({"type": "done"}, response_token)
-        print("✅ 语音交互回合结束")
+        logger.info("✅ 语音交互回合结束")
     except asyncio.CancelledError:
         if not assistant_committed:
             preserve_interrupted_turn(chat_history, recognized_text, llm_response_text)
@@ -280,12 +294,12 @@ async def run_response_task(
     try:
         await process_llm_and_tts(session, recognized_text, response_token)
     except asyncio.CancelledError:
-        print("⏹ 当前回复已取消")
+        logger.info("⏹ 当前回复已取消")
         raise
     except (RuntimeError, WebSocketDisconnect):
         raise
     except Exception as e:
-        print(f"❌ 回复任务异常: {e}")
+        logger.exception("❌ 回复任务异常: %s", e)
         if response_token == session.response_token:
             with suppress(RuntimeError, WebSocketDisconnect):
                 await session.send_json({"type": "error", "message": "识别或生成失败，请重试。"})
@@ -301,6 +315,7 @@ async def run_response_task(
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
     session = ConnectionSession(websocket=websocket)
+    logger.info("🔌 客户端已连接")
 
     await session.send_json(
         {
@@ -321,7 +336,7 @@ async def websocket_endpoint(websocket: WebSocket):
             message = await websocket.receive()
 
             if message.get("type") == "websocket.disconnect":
-                print("👋 客户端正常挂断了连接")
+                logger.info("👋 客户端正常挂断了连接")
                 break
 
             if "bytes" not in message or not message["bytes"]:
@@ -345,7 +360,7 @@ async def websocket_endpoint(websocket: WebSocket):
                             if len(audio_buffer) == 0:
                                 continue
 
-                            print("🎙 语音输入结束，正在执行最终转写...")
+                            logger.info("🎙 语音输入结束，正在执行最终转写...")
                             full_audio_np = (
                                 np.frombuffer(audio_buffer, dtype=np.int16).astype(np.float32) / 32768.0
                             )
@@ -358,7 +373,7 @@ async def websocket_endpoint(websocket: WebSocket):
                                         await interrupt_active_response(session)
                                     launch_response_task(session, recognized_text)
                             except Exception as e:
-                                print(f"❌ 最终转写异常: {e}")
+                                logger.exception("❌ 最终转写异常: %s", e)
                                 with suppress(RuntimeError, WebSocketDisconnect):
                                     await session.send_json({"type": "error", "message": "识别失败，请重试。"})
                                     await session.send_json({"type": "state", "phase": "idle"})
@@ -371,7 +386,7 @@ async def websocket_endpoint(websocket: WebSocket):
                         if speech_dict and "start" in speech_dict:
                             if session.response_task is not None and not session.response_task.done():
                                 await interrupt_active_response(session)
-                            print("🎙 监听到语音，开始收音并流式听写...")
+                            logger.info("🎙 监听到语音，开始收音并流式听写...")
                             audio_buffer.clear()
                             for buffered_chunk in rolling_buffer:
                                 audio_buffer.extend(buffered_chunk)
@@ -394,10 +409,10 @@ async def websocket_endpoint(websocket: WebSocket):
                                     pass
 
                 except Exception as e:
-                    print("VAD 运行时遇到数据块异常:", e)
+                    logger.exception("VAD 运行时遇到数据块异常: %s", e)
 
     except WebSocketDisconnect:
-        print("👋 客户端连接断开")
+        logger.info("👋 客户端连接断开")
     finally:
         if session.response_task is not None and not session.response_task.done():
             session.response_task.cancel()
